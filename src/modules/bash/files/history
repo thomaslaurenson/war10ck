@@ -1,30 +1,101 @@
 # BETTER BASH HISTORY
+#
+# Each session keeps its own in-memory history, so the up arrow walks the
+# commands typed in this terminal. Every command is appended to one shared file
+# as soon as it runs, and Ctrl+R searches that file with fzf, so it finds
+# commands from every open session.
 
-# Explicit history file location
-export HISTFILE="$HOME/.bash_history"
+# A dedicated file rather than ~/.bash_history. The stock Debian ~/.bashrc sets
+# HISTFILESIZE=2000 before this file is sourced, and assigning HISTFILESIZE
+# truncates whatever HISTFILE names at that moment, so ~/.bash_history is cut to
+# about 1000 commands every time a shell starts. Bash only reads HISTFILE after
+# the startup files, so this file is never the one truncated there.
+#
+# None of these are exported. An exported HISTFILE reaches child shells and
+# tmux panes before their own ~/.bashrc runs, and the HISTFILESIZE=2000 there
+# would truncate this file instead.
+HISTFILE="${HOME}/.war10ck/bash_history"
 
-# Include timestamps in history (format: YYYY-MM-DD HH:MM:SS)
-export HISTTIMEFORMAT="%F %T "
+# Timestamps are also what lets lithist entries span several lines in the file:
+# bash treats everything between two timestamp lines as one entry
+HISTTIMEFORMAT="%F %T "
 
-# Set history size
-export HISTSIZE=10000
-export HISTFILESIZE=50000
+# Every session loads the whole file, so the up arrow reaches back as far as
+# Ctrl+R. A cap looks cheaper but is slower: bash still reads every line, and
+# once the cap is reached it drops the oldest entry for each line it adds, which
+# made startup about six times slower with 200,000 entries. Memory is about 150
+# bytes per entry per shell.
+HISTSIZE=-1
 
-# Ignore consecutive duplicate commands
-# erasedups is intentionally omitted - it silently drops entries written by
-# other sessions when syncing, causing cross-session history loss
-export HISTCONTROL=ignoredups
+# Never truncate the file. A size limit makes every shell rewrite the whole file
+# on start and exit once it is full, and with many sessions open one of those
+# rewrites can drop lines another session has just appended.
+HISTFILESIZE=-1
 
-# Append history instead of overwriting when shells exit
+# ignorespace keeps a command out of history when it starts with a space, for
+# anything carrying a secret. erasedups is left out: it only removes duplicates
+# from this session's memory, never from the shared file, so it buys nothing
+# here. Ctrl+R removes duplicates when it reads the file.
+HISTCONTROL=ignoreboth
+
 shopt -s histappend
-
-# Keep multi-line commands as a single entry with newlines
 shopt -s cmdhist
 shopt -s lithist
 
-# Sync history across all open sessions after each command:
-#   history -a  flush this session's new entries to disk
-#   history -n  read back new entries written by other sessions
-# Appends to PROMPT_COMMAND rather than overwriting it so other tools
-# (e.g., virtualenv) are not broken
-PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a; history -n"
+# Write each command to the file as soon as it finishes, so no other session
+# has to wait for this one to exit. history -n is left out on purpose: it would
+# pull other sessions' commands into this one and the up arrow would stop being
+# per session. The case guard stops a second source of this file adding it
+# twice.
+case "${PROMPT_COMMAND}" in
+  *"history -a"*) ;;
+  *) PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a" ;;
+esac
+
+# Print every entry in the history file, newest first, each terminated by a NUL
+# so multi-line commands survive. Only the newest copy of a repeated command is
+# kept. Lines before the first timestamp are one entry each, matching how bash
+# reads a file written without HISTTIMEFORMAT.
+#
+# Globals:
+#   HISTFILE - the shared history file, read only
+# Outputs:
+#   NUL-terminated entries on stdout
+_w_history_entries() {
+  awk '
+    /^#[0-9]+$/ { stamped = 1; open = 0; next }
+    open { entry[n] = entry[n] "\n" $0; next }
+    { entry[++n] = $0; open = stamped }
+    END {
+      for (i = n; i >= 1; i--) {
+        if (entry[i] == "" || entry[i] in seen) continue
+        seen[entry[i]] = 1
+        printf "%s%c", entry[i], 0
+      }
+    }
+  ' "${HISTFILE}" 2>/dev/null
+}
+
+# Search the shared history file with fzf and put the chosen command on the
+# command line, ready to edit or run. Whatever is already typed becomes the
+# starting query. Ctrl+R inside fzf toggles between best match and newest
+# first.
+#
+# Globals:
+#   READLINE_LINE - the current command line, read and replaced
+#   READLINE_POINT - the cursor position, moved to the end of the line
+_w_history_search() {
+  local selected
+  selected="$(_w_history_entries | fzf --read0 --scheme=history \
+    --height=40% --min-height=20 --no-multi --highlight-line \
+    --bind=ctrl-r:toggle-sort --query="${READLINE_LINE}")" || return 0
+  READLINE_LINE="${selected}"
+  READLINE_POINT=0x7fffffff
+}
+
+# Without fzf, Ctrl+R stays bash's own reverse search over this session's
+# history, which holds the file as it was when the shell started plus the
+# commands typed here
+if [[ $- == *i* ]] && command -v fzf >/dev/null 2>&1; then
+  bind -x '"\C-r": _w_history_search'
+fi

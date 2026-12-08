@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.24.0 - 2026-12-08
+
+### Added
+
+- Search the bash history of every open session with fzf on Ctrl+R
+
+### Changed
+
+- Keep bash history in ~/.war10ck/bash_history with no size limit, copying ~/.bash_history over on first install
+- Limit the up arrow to commands from the current session
+- Leave commands that start with a space out of bash history
+
+### Fixed
+
+- Stop every new shell cutting bash history down to about 1000 commands
+
 ## 0.23.0 - 2026-11-25
 
 ### Added

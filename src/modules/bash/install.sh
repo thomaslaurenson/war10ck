@@ -11,6 +11,19 @@ w_deploy_remote_file "modules/bash/files/aliases" "$WAR10CK_DIR/.aliases"
 w_deploy_remote_file "modules/bash/files/environment" "$WAR10CK_DIR/.environment"
 w_deploy_remote_file "modules/bash/files/history" "$WAR10CK_DIR/.history"
 
+# Ctrl+R searches the shared history file with fzf
+w_apt_install fzf
+
+# .history moves HISTFILE out of ~/.bash_history. The first install seeds the
+# new file from the old one so no history is left behind; later installs leave
+# both alone, since the new file is then the live one.
+HISTORY_FILE="$WAR10CK_DIR/bash_history"
+if [[ ! -e "$HISTORY_FILE" && -f "$HOME/.bash_history" ]]; then
+  cp "$HOME/.bash_history" "$HISTORY_FILE"
+  chmod 600 "$HISTORY_FILE"
+  w_log_info "Copied ~/.bash_history to $HISTORY_FILE."
+fi
+
 # Deploy shell functions
 w_deploy_remote_file "modules/bash/files/functions.d/general" "$WAR10CK_DIR/functions.d/general"
 
