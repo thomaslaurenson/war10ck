@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.0 - 2026-12-09
+
+### Added
+
+- Add cash to the gpipe registry
+
+### Removed
+
+- Remove thumb from the gpipe registry
+
 ## 0.24.0 - 2026-12-08
 
 ### Added
